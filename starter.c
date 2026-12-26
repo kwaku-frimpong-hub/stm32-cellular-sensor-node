@@ -357,5 +357,5 @@ const char *sensor_result_name(sensor_result r)
         "ok", "bad configuration", "adc error", "modem error", "registration error",
         "packet context error", "mqtt error", "publish error"
     };
-    return r >= SENSOR_OK && r <= SENSOR_PUBLISH_ERROR ? names[r] : "unknown";
+    return (unsigned)r <= (unsigned)SENSOR_PUBLISH_ERROR ? names[r] : "unknown";
 }

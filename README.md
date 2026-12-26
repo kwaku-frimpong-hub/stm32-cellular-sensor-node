@@ -2,7 +2,7 @@
 
 An embedded C agricultural IoT sensor that samples soil moisture, transmits it over LTE-M/NB-IoT using a Quectel BG95 modem, and sleeps between reports. Portable application logic is separated from STM32 hardware I/O; no host mocks are included in device firmware.
 
-**Status:** portable firmware logic implemented and tested with host-side scripted modem tests. The STM32 HAL reference port and build configuration are provided. Physical hardware, live SIM/network/broker, current consumption and target build/flash have not been verified here; follow the device test checklist below.
+**Status:** portable firmware logic implemented and tested with host-side scripted modem tests. Both the application core and the STM32 HAL reference port were cross-compiled for Cortex-M4 using Arm GCC 12.2 and actual STM32L476/CMSIS HAL headers; the resulting ARM objects were also relocatably linked with the STM32L4 HAL and system sources. A full board-specific ELF link/flash, physical hardware, live SIM/network/broker and current consumption have not been verified here; follow the device test checklist below.
 
 ## Architecture
 
@@ -125,6 +125,27 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic -O2 starter.c test_sensor.c -o /tmp/
 
 Tests cover calibration endpoints, reversed calibration, clamping, configuration injection rejection, failed then successful registration, roaming, stale PDP cleanup, asynchronous URC ordering, overlong line rejection, MQTT failure, incorrect message ID, publish prompt timeout, locked SIM, ADC error, bounded retry/backoff and tick-counter wraparound. Strict compilation and all host assertions passed; ASan/UBSan tests passed with leak checking disabled because the test sandbox does not support LeakSanitizer. These are scripted tests, not evidence that a physical modem has accepted the commands.
 
+## Target compilation verification
+
+Both application source files compile cleanly as Cortex-M4 Thumb ARM EABI5 object files with Arm GCC 12.2 (Zephyr SDK 0.17.2), the STM32L476 device definition and ST HAL/CMSIS headers fetched by the Zephyr STM32 module. To reproduce the compile-only check, set these paths to your STM32 CubeL4/Zephyr HAL tree and CMSIS installation:
+
+```sh
+# Adjust paths for your installation.
+HAL_DIR=/path/to/stm32cube/stm32l4xx
+CMSIS_DIR=/path/to/CMSIS/Core/Include
+ARM_CC=arm-none-eabi-gcc
+
+for src in starter.c stm32_port.c; do
+  "$ARM_CC" -std=c11 -Wall -Wextra -Werror -mcpu=cortex-m4 \
+    -mthumb -mfloat-abi=soft -ffunction-sections -fdata-sections \
+    -DSTM32L476xx -DUSE_HAL_DRIVER \
+    -I"$HAL_DIR/drivers/include" -I"$HAL_DIR/soc" -I"$CMSIS_DIR" \
+    -c "$src" -o "/tmp/${src%.c}.o"
+done
+```
+
+With a native CubeL4 distribution, adapt its HAL/device header directory names and include the generated project directory containing `stm32l4xx_hal_conf.h`. The two objects also linked together with the actual STM32L4 ADC, UART, RTC, PWR, RCC, GPIO, Cortex, DMA, Flash, HAL core and system objects. Only normal C runtime/compiler/syscall symbols remained outside that relocatable link; those are resolved by the generated board project's startup/linker/runtime files. This is target source/API/linkage verification, not a fully linked board image or physical device test.
+
 ## Device test checklist
 
 - [ ] With modem disconnected, verify ADC raw counts in dry and wet conditions; update calibration values.
@@ -150,7 +171,7 @@ Tests cover calibration endpoints, reversed calibration, clamping, configuration
 
 ## Known limitations
 
-- The BG95 firmware version, SIM/operator support, exact carrier wiring and physical measurements remain to be tested. The CubeIDE HAL application skeleton must be generated locally; no target ELF build or flash is claimed by this repository.
+- The BG95 firmware version, SIM/operator support, exact carrier wiring and physical measurements remain to be tested. The CubeIDE HAL application skeleton must be generated locally; ARM object compilation and the relocatable HAL linkage passed, but no complete target ELF build or flash is claimed by this repository.
 - This is a telemetry application, not an always-connected gateway. It closes the data connection each cycle, has at-least-once delivery semantics, and does not persist unsent readings through power loss. Production resilience could add flash queuing, watchdog, modem reset control, hardware flow control, MQTT authentication, and a persistent event identifier.
 - The sleep logic uses STM32 STOP2 with RTC wake and places the modem in minimum functionality between reports; optimizing modem PSM/eDRX or physically gating modem power is a separate hardware-specific measurement task. RTC accuracy depends on its clock.
 
@@ -160,7 +181,7 @@ Tests cover calibration endpoints, reversed calibration, clamping, configuration
 - [ST Nucleo-64 user manual UM1724 (pinout)](https://www.st.com/resource/en/user_manual/dm00105823-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf)
 - [ST UART configuration and HAL examples](https://wiki.st.com/stm32mcu/wiki/Getting_started_with_UART)
 - [ST ADC configuration](https://wiki.st.com/stm32mcu/wiki/Getting_started_with_ADC)
-- [ST application note on STM32L4 low-power modes (AN4746)](https://www.st.com/resource/en/application_note/an4746-how-to-optimize-power-and-performance-on-stm32l4-and-stm32l4-mcus-stmicroelectronics.pdf)
+- [ST application note on STM32L4 low-power modes (AN4746)](https://www.st.com/resource/en/application_note/dm00216518-optimizing-power-and-performance-with-stm32l4-series-microcontrollers-stmicroelectronics.pdf)
 - [Quectel BG95 series product and documentation](https://www.quectel.com/product/lpwa-bg95-cat-m1-cat-nb2-egprs-series/)
 - [Quectel BG95/BG77/BG600L AT commands manual](https://quectel.com/content/uploads/2021/03/Quectel_BG95BG77BG600L_Series_AT_Commands_Manual_V2.0-2.pdf)
 - [Quectel TCP/IP application note](https://quectel.com/content/uploads/2024/02/Quectel_BG95BG77BG600L_Series_TCPIP_Application_Note_V1.1-1-4.pdf)
